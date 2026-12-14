@@ -172,6 +172,47 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 .kpi .lbl{font-size:12.5px;color:var(--muted)}
 .review-item{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px;background:var(--card)}
 .hidden{display:none!important}
+.mobile-nav{display:none}
+@media(max-width:768px){
+  body{font-size:15px;-webkit-text-size-adjust:100%}
+  .top-header{position:static;padding:10px 12px 0}
+  .brand h1{font-size:16px}
+  .brand p{display:none}
+  .header-controls{width:100%;justify-content:space-between}
+  .theme-btn,.mode-switch{font-size:12px;padding:5px 9px}
+  .lesson-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:8px;gap:6px}
+  .wrap{margin:12px auto 84px;padding:0 10px}
+  .sub-nav{gap:8px}
+  .view-pills{width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .pill{padding:8px 6px;font-size:12.5px;text-align:center}
+  .stats-bar{width:100%;display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+  .stat{text-align:center;padding:5px 4px;font-size:11.5px}
+  .toolbar{padding:10px;gap:8px}
+  .filters{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .filters select,.filters button.btn,.restart-from-wrap{width:100%}
+  .restart-from-wrap{grid-column:span 2;display:grid;grid-template-columns:76px 1fr;gap:6px}
+  #restartFromNum{width:100%;font-size:16px;min-height:40px}
+  select,button.btn,textarea{font-size:16px!important}
+  button.btn{min-height:42px;padding:8px 10px;font-size:13.5px!important}
+  .qcard{padding:14px 12px}
+  .qstem{font-size:15.5px}
+  .opt{padding:11px 12px;min-height:46px;font-size:14.5px;-webkit-tap-highlight-color:transparent}
+  .qactions{flex-direction:column;align-items:stretch;gap:10px}
+  .qactions>div{width:100%;justify-content:space-between}
+  .qactions>div button.btn{flex:1}
+  .kbd-hint{display:none}
+  .side-panel{position:static;padding:12px}
+  .qgrid{grid-template-columns:repeat(8,1fr);gap:6px}
+  .qdot{padding:8px 0;font-size:12px;-webkit-tap-highlight-color:transparent}
+  table.dth,.cov-table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  .mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--card);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));gap:6px;box-shadow:0 -3px 12px rgba(15,23,42,.12)}
+  .mobile-nav button{flex:1;min-height:42px;border-radius:9px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .mobile-nav button.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+  .mobile-nav button:disabled{opacity:.45;cursor:default}
+}
+@media(max-width:440px){
+  .qgrid{grid-template-columns:repeat(6,1fr)}
+}
 </style>
 </head>
 <body>
@@ -252,7 +293,7 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 
       <div class="layout" id="interactiveLayout">
         <section class="qcard" id="questionCard"></section>
-        <aside class="side-panel">
+        <aside class="side-panel" id="sidePanel">
           <h3>Bảng chọn nhanh (150 mục)</h3>
           <div class="nav-sec-label">Phần I: Lý thuyết &amp; Công thức (1–100)</div>
           <div class="qgrid" id="gridPart1"></div>
@@ -268,6 +309,13 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 
   <div id="allSummaryView" class="hidden"></div>
 </main>
+
+<nav class="mobile-nav hidden" id="mobileNav" aria-label="Điều hướng nhanh trên điện thoại">
+  <button type="button" id="mPrevBtn">← Trước</button>
+  <button type="button" id="mGridBtn">☰ 150 câu</button>
+  <button type="button" id="mRevBtn">Đáp án</button>
+  <button type="button" class="pri" id="mNextBtn">Tiếp →</button>
+</nav>
 
 <script>
 const LESSONS = {
@@ -808,6 +856,22 @@ const LESSONS = {
     };
     renderGrid("gridPart1", 1, 100);
     renderGrid("gridPart2", 101, 150);
+
+    const mNav = document.getElementById("mobileNav");
+    if(mNav){
+      const showM = !state.studyMode && state.view === "quiz" && state.currentTab !== "__ALL__" && filtered.length > 0;
+      mNav.classList.toggle("hidden", !showM);
+      if(showM){
+        const mp = document.getElementById("mPrevBtn");
+        const mn = document.getElementById("mNextBtn");
+        const mr = document.getElementById("mRevBtn");
+        const curQ = L.questions[filtered[ls.curPos]];
+        mp.disabled = ls.curPos <= 0;
+        mn.disabled = ls.curPos >= filtered.length - 1;
+        mr.disabled = !!(ls.checked[curQ.id] || ls.revealed[curQ.id]);
+        mr.textContent = mr.disabled ? "Đã hiện" : "Đáp án";
+      }
+    }
   }
 
   function renderResult(){
@@ -942,6 +1006,8 @@ const LESSONS = {
     if(state.currentTab === "__ALL__"){
       ws.classList.add("hidden");
       allSum.classList.remove("hidden");
+      const mNav = document.getElementById("mobileNav");
+      if(mNav) mNav.classList.add("hidden");
       renderAllSummary();
       return;
     }
@@ -979,8 +1045,12 @@ const LESSONS = {
     document.getElementById("coverageView").classList.toggle("hidden", state.view !== "coverage");
 
     if(state.view === "quiz") renderQuiz();
-    else if(state.view === "result") renderResult();
-    else renderCoverage();
+    else {
+      const mNav = document.getElementById("mobileNav");
+      if(mNav) mNav.classList.add("hidden");
+      if(state.view === "result") renderResult();
+      else renderCoverage();
+    }
     saveState();
   }
 
@@ -1076,6 +1146,22 @@ const LESSONS = {
   document.getElementById("themeToggle").onclick = ()=>{
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyTheme(state.theme);
+  };
+  document.getElementById("mPrevBtn").onclick = ()=>{
+    const b = document.getElementById("prevQBtn");
+    if(b && !b.disabled){ b.click(); window.scrollTo({top:0,behavior:"smooth"}); }
+  };
+  document.getElementById("mNextBtn").onclick = ()=>{
+    const b = document.getElementById("nextQBtn");
+    if(b && !b.disabled){ b.click(); window.scrollTo({top:0,behavior:"smooth"}); }
+  };
+  document.getElementById("mRevBtn").onclick = ()=>{
+    const b = document.getElementById("revealNowBtn");
+    if(b) b.click();
+  };
+  document.getElementById("mGridBtn").onclick = ()=>{
+    const sp = document.getElementById("sidePanel");
+    if(sp) sp.scrollIntoView({behavior:"smooth",block:"start"});
   };
   document.addEventListener("keydown", e => {
     if(e.ctrlKey || e.metaKey || e.altKey) return;
