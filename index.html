@@ -40,10 +40,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Hel
 .mode-switch{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.14);padding:5px 10px;border-radius:999px;font-size:13px}
 .mode-switch label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
 .mode-switch input{accent-color:#22c55e;width:16px;height:16px;cursor:pointer}
-.lesson-tabs{max-width:1200px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;padding-bottom:0;scrollbar-width:thin}
-.lesson-tabs::-webkit-scrollbar{height:5px}
-.lesson-tabs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);border-radius:4px}
-.ltab{background:rgba(255,255,255,.14);color:#e2e8f0;border:none;border-radius:10px 10px 0 0;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:7px;transition:.15s}
+.lesson-tabs{max-width:1200px;margin:0 auto;display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px}
+.ltab{background:rgba(255,255,255,.14);color:#e2e8f0;border:none;border-radius:8px;padding:6px 11px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:6px;transition:.15s}
 .ltab:hover{background:rgba(255,255,255,.24);color:#fff}
 .ltab.active{background:var(--bg);color:var(--pri-d)}
 .ltab .badge{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(0,0,0,.22);color:#fff;font-weight:700}
@@ -76,6 +74,8 @@ button.btn.pri:hover{background:var(--pri-d)}
 button.btn.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
 button.btn.warn{background:var(--warn);color:#fff;border-color:var(--warn)}
 button.btn.case{background:var(--case);color:#fff;border-color:var(--case)}
+.restart-from-wrap{display:inline-flex;align-items:center;gap:4px}
+#restartFromNum{width:62px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-family:inherit;font-size:13px;text-align:center}
 
 .layout{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
 @media(max-width:960px){.layout{grid-template-columns:1fr}}
@@ -126,6 +126,8 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 .stage-col h4{margin:0 0 8px;font-size:13.5px;color:var(--pri-d)}
 
 .qactions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.kbd-hint{font-size:12px;color:var(--muted);margin-top:8px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.kbd-hint kbd{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:700;color:var(--ink)}
 .score-pill{font-weight:700;font-size:13.5px;padding:5px 11px;border-radius:8px}
 
 .exp-wrap{margin-top:16px;display:flex;flex-direction:column;gap:10px}
@@ -219,6 +221,11 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
         <div class="filters">
           <button class="btn" id="shuffleBtn">Xáo trộn thứ tự</button>
           <button class="btn" id="resetOrderBtn">Tuần tự</button>
+          <button class="btn warn" id="restartAllBtn" title="Xóa tiến độ bài này và làm lại từ câu 1">Làm lại từ đầu</button>
+          <span class="restart-from-wrap">
+            <input type="number" id="restartFromNum" min="1" max="150" value="1" aria-label="Số thứ tự câu bắt đầu làm lại">
+            <button class="btn" id="restartFromBtn" title="Giữ nguyên các câu trước, xóa đáp án từ câu này trở đi và nhảy tới câu này">Làm lại từ câu</button>
+          </span>
           <button class="btn pri" id="submitTopBtn">Nộp bài</button>
         </div>
       </div>
@@ -270,10 +277,56 @@ const LESSONS = {
     lessons: {}
   };
 
+  const STORAGE_KEY = "dth_quiz_state_v1";
+
+  function saveState(){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        currentTab: state.currentTab,
+        view: state.view,
+        studyMode: state.studyMode,
+        theme: state.theme,
+        lessons: state.lessons
+      }));
+    }catch(e){}
+  }
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return;
+      const saved = JSON.parse(raw);
+      if(!saved || typeof saved !== "object") return;
+      if(saved.currentTab && (saved.currentTab === "__ALL__" || LESSONS[saved.currentTab])) state.currentTab = saved.currentTab;
+      if(saved.view === "quiz" || saved.view === "result" || saved.view === "coverage") state.view = saved.view;
+      if(typeof saved.studyMode === "boolean") state.studyMode = saved.studyMode;
+      if(saved.theme === "dark" || saved.theme === "light") state.theme = saved.theme;
+      if(saved.lessons && typeof saved.lessons === "object"){
+        Object.keys(saved.lessons).forEach(lid=>{
+          if(!LESSONS[lid]) return;
+          const s = saved.lessons[lid];
+          const L = LESSONS[lid];
+          const validOrder = Array.isArray(s.order) && s.order.length === L.questions.length ? s.order : L.questions.map((_,i)=>i);
+          state.lessons[lid] = {
+            answers: s.answers && typeof s.answers === "object" ? s.answers : {},
+            checked: s.checked && typeof s.checked === "object" ? s.checked : {},
+            revealed: s.revealed && typeof s.revealed === "object" ? s.revealed : {},
+            partFilter: s.partFilter || "all",
+            levelFilter: s.levelFilter || "all",
+            sectionFilter: s.sectionFilter || "all",
+            order: validOrder,
+            curPos: typeof s.curPos === "number" ? s.curPos : 0
+          };
+        });
+      }
+    }catch(e){}
+  }
+
   function applyTheme(t){
     document.documentElement.setAttribute("data-theme", t);
     const btn = document.getElementById("themeToggle");
     if(btn) btn.textContent = t === "dark" ? "☀️ Chế độ Sáng" : "🌙 Chế độ Tối";
+    saveState();
   }
 
   function esc(s){
@@ -522,6 +575,13 @@ const LESSONS = {
             <button class="btn pri" id="nextQBtn" ${posInFiltered>=filtered.length-1 ? "disabled" : ""}>Câu tiếp →</button>
           </div>
         </div>
+        <div class="kbd-hint">
+          <span><kbd>←</kbd> <kbd>↑</kbd> Câu trước</span>
+          <span><kbd>→</kbd> <kbd>↓</kbd> Câu tiếp</span>
+          <span><kbd>1</kbd>–<kbd>${q.part===1?4:6}</kbd> Chọn đáp án</span>
+          ${q.part===2 ? `<span><kbd>Enter</kbd> Kiểm tra</span>` : ""}
+          <span><kbd>R</kbd> Xem đáp án</span>
+        </div>
       `;
     }
 
@@ -532,6 +592,7 @@ const LESSONS = {
     const lid = state.currentTab;
     const L = LESSONS[lid];
     const ls = ensureLessonState(lid);
+    saveState();
     const filtered = getFilteredIndices(lid);
     const studyContainer = document.getElementById("studyListContainer");
     const interLayout = document.getElementById("interactiveLayout");
@@ -815,6 +876,7 @@ const LESSONS = {
     if(state.view === "quiz") renderQuiz();
     else if(state.view === "result") renderResult();
     else renderCoverage();
+    saveState();
   }
 
   document.getElementById("studyModeToggle").onchange = e => {
@@ -850,6 +912,54 @@ const LESSONS = {
     ls.order = L.questions.map((_,i)=>i);
     ls.curPos = 0; renderQuiz();
   };
+  document.getElementById("restartAllBtn").onclick = ()=>{
+    const lid = state.currentTab;
+    if(!lid || lid === "__ALL__") return;
+    const L = LESSONS[lid];
+    if(!confirm(`Làm lại toàn bộ "${L.title}" từ câu 1? Mọi đáp án đã chọn trong bài này sẽ bị xóa.`)) return;
+    const ls = ensureLessonState(lid);
+    ls.answers = {}; ls.checked = {}; ls.revealed = {};
+    ls.partFilter = "all"; ls.levelFilter = "all"; ls.sectionFilter = "all";
+    ls.order = L.questions.map((_,i)=>i);
+    ls.curPos = 0;
+    state.view = "quiz";
+    renderAll();
+  };
+  function restartFromQuestion(){
+    const lid = state.currentTab;
+    if(!lid || lid === "__ALL__") return;
+    const L = LESSONS[lid];
+    const inp = document.getElementById("restartFromNum");
+    const n = parseInt(inp.value, 10);
+    if(isNaN(n) || n < 1 || n > L.questions.length){
+      alert(`Vui lòng nhập số câu hợp lệ từ 1 đến ${L.questions.length}.`);
+      inp.focus();
+      return;
+    }
+    if(n > 1 && !confirm(`Làm lại từ câu ${n} đến câu ${L.questions.length}? Tiến độ từ câu 1 đến câu ${n-1} vẫn được giữ nguyên.`)) return;
+    if(n === 1 && !confirm(`Làm lại toàn bộ bài này từ câu 1?`)) return;
+    const ls = ensureLessonState(lid);
+    L.questions.forEach(q=>{
+      if(q.id >= n){
+        delete ls.answers[q.id];
+        delete ls.checked[q.id];
+        delete ls.revealed[q.id];
+      }
+    });
+    ls.partFilter = "all"; ls.levelFilter = "all"; ls.sectionFilter = "all";
+    ls.order = L.questions.map((_,i)=>i);
+    const targetIdx = L.questions.findIndex(q=>q.id === n);
+    ls.curPos = targetIdx >= 0 ? targetIdx : 0;
+    state.view = "quiz";
+    renderAll();
+  }
+  document.getElementById("restartFromBtn").onclick = restartFromQuestion;
+  document.getElementById("restartFromNum").addEventListener("keydown", e=>{
+    if(e.key === "Enter"){
+      e.preventDefault();
+      restartFromQuestion();
+    }
+  });
   document.getElementById("submitTopBtn").onclick = ()=>{
     state.view = "result"; renderAll();
   };
@@ -858,7 +968,46 @@ const LESSONS = {
     state.theme = state.theme === "dark" ? "light" : "dark";
     applyTheme(state.theme);
   };
+  document.addEventListener("keydown", e => {
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+    if(tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if(state.currentTab === "__ALL__" || state.view !== "quiz" || state.studyMode) return;
+    const k = e.key;
+    if(k === "ArrowLeft" || k === "ArrowUp"){
+      e.preventDefault();
+      const btn = document.getElementById("prevQBtn");
+      if(btn && !btn.disabled) btn.click();
+    } else if(k === "ArrowRight" || k === "ArrowDown"){
+      e.preventDefault();
+      const btn = document.getElementById("nextQBtn");
+      if(btn && !btn.disabled) btn.click();
+    } else if(/^[1-6]$/.test(k)){
+      const idx = Number(k) - 1;
+      const card = document.getElementById("questionCard");
+      const optBtn = card ? card.querySelector(`.opt[data-opt="${idx}"]`) : null;
+      if(optBtn && !optBtn.disabled){
+        e.preventDefault();
+        optBtn.click();
+      }
+    } else if(k === "Enter"){
+      const chk = document.getElementById("checkCaseBtn");
+      if(chk){
+        e.preventDefault();
+        chk.click();
+      }
+    } else if(k === "r" || k === "R"){
+      const rev = document.getElementById("revealNowBtn");
+      if(rev){
+        e.preventDefault();
+        rev.click();
+      }
+    }
+  });
   window.addEventListener("DOMContentLoaded", ()=>{
+    loadState();
+    const smt = document.getElementById("studyModeToggle");
+    if(smt) smt.checked = state.studyMode;
     applyTheme(state.theme);
     renderAll();
   });
