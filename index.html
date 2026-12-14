@@ -149,6 +149,18 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 .qdot.part{background:#f59e0b;color:#fff;border-color:#f59e0b}
 .qdot.bad{background:var(--bad);color:#fff;border-color:var(--bad)}
 .qdot.case-dot{border-color:#c4b5fd}
+.qdot.flagged{position:relative}
+.qdot.flagged::after{content:"";position:absolute;top:1px;right:1px;width:5px;height:5px;border-radius:50%;background:#f59e0b}
+.flag-btn{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--muted);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;transition:.15s}
+.flag-btn:hover{border-color:#f59e0b;color:#b45309}
+.flag-btn.flagged{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bd)}
+.pair-btn{background:var(--pri-l);color:var(--pri-d);border-color:var(--pri)!important}
+.hl-kw{background:var(--pri-l);color:var(--pri-d);padding:0 4px;border-radius:4px;font-weight:700}
+.hl-ok{color:var(--ok);font-weight:800}
+.hl-bad{color:var(--bad);font-weight:800}
+.note-box{margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)}
+.note-box label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px}
+.note-box textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-family:inherit;font-size:13.5px;background:var(--card);color:var(--ink);resize:vertical}
 
 .panel-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow);margin-bottom:16px}
 .cov-table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
@@ -216,6 +228,12 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
           </select>
           <select id="sectionFilter">
             <option value="all">Tất cả mục bài học</option>
+          </select>
+          <select id="statusFilter">
+            <option value="all">Mọi trạng thái</option>
+            <option value="flagged">★ Đã đánh dấu ôn lại</option>
+            <option value="wrong">✗ Làm sai / Một phần</option>
+            <option value="unanswered">○ Chưa làm</option>
           </select>
         </div>
         <div class="filters">
@@ -311,9 +329,13 @@ const LESSONS = {
             answers: s.answers && typeof s.answers === "object" ? s.answers : {},
             checked: s.checked && typeof s.checked === "object" ? s.checked : {},
             revealed: s.revealed && typeof s.revealed === "object" ? s.revealed : {},
+            flagged: s.flagged && typeof s.flagged === "object" ? s.flagged : {},
+            notes: s.notes && typeof s.notes === "object" ? s.notes : {},
+            expanded: s.expanded && typeof s.expanded === "object" ? s.expanded : {},
             partFilter: s.partFilter || "all",
             levelFilter: s.levelFilter || "all",
             sectionFilter: s.sectionFilter || "all",
+            statusFilter: s.statusFilter || "all",
             order: validOrder,
             curPos: typeof s.curPos === "number" ? s.curPos : 0
           };
@@ -336,6 +358,13 @@ const LESSONS = {
     return esc(s).replace(/\[\[([a-zA-Z0-9_.,+\-\s()%]+)\|([a-zA-Z0-9_.,+\-\s()%]+)\]\]/g,
       '<span class="frac"><span class="num">$1</span><span class="den">$2</span></span>');
   }
+  function fmtExplain(s){
+    let h = fmtText(s);
+    h = h.replace(/(PHÁT BIỂU ĐÚNG → KHÔNG CHỌN\.|ĐÚNG\.|HỢP LÝ\.)/g, '<span class="hl-ok">$1</span>');
+    h = h.replace(/(PHÁT BIỂU SAI → CHỌN\.|SAI\.|KHÔNG HỢP LÝ\.|Muốn đúng phải là:)/g, '<span class="hl-bad">$1</span>');
+    h = h.replace(/\b(95% CI|KTC 95%|PAR%|AR%|ARR|RRR|NNT|NNH|PV\+|PV-|CFR|IFR|SAR|Sn|Sp|RR|OR|R₀|R_e|Mantel-Haenszel|Bradford Hill|Rothman|Intention-to-Treat|Per-Protocol|Lead-time bias|Length bias|Recall bias|Berkson|Neyman)\b/g, '<span class="hl-kw">$1</span>');
+    return h;
+  }
   function ensureLessonState(lid){
     if(!state.lessons[lid]){
       const L = LESSONS[lid];
@@ -343,14 +372,23 @@ const LESSONS = {
         answers: {},
         checked: {},
         revealed: {},
+        flagged: {},
+        notes: {},
+        expanded: {},
         partFilter: "all",
         levelFilter: "all",
         sectionFilter: "all",
+        statusFilter: "all",
         order: L.questions.map((_,i)=>i),
         curPos: 0
       };
     }
-    return state.lessons[lid];
+    const ls = state.lessons[lid];
+    if(!ls.flagged) ls.flagged = {};
+    if(!ls.notes) ls.notes = {};
+    if(!ls.expanded) ls.expanded = {};
+    if(!ls.statusFilter) ls.statusFilter = "all";
+    return ls;
   }
 
   function getFilteredIndices(lid){
@@ -361,6 +399,12 @@ const LESSONS = {
       if(ls.partFilter !== "all" && String(q.part) !== ls.partFilter) return false;
       if(ls.levelFilter !== "all" && q.level !== ls.levelFilter) return false;
       if(ls.sectionFilter !== "all" && q.section !== ls.sectionFilter) return false;
+      if(ls.statusFilter && ls.statusFilter !== "all"){
+        const ev = evalQuestion(q, ls);
+        if(ls.statusFilter === "flagged" && !ls.flagged[q.id]) return false;
+        if(ls.statusFilter === "wrong" && !(ev.done && (ev.status === "bad" || ev.status === "part"))) return false;
+        if(ls.statusFilter === "unanswered" && ev.done) return false;
+      }
       return true;
     });
   }
@@ -436,9 +480,10 @@ const LESSONS = {
     const ls = ensureLessonState(state.currentTab);
     if(!forceShow && !ls.checked[q.id] && !ls.revealed[q.id] && !state.studyMode) return "";
     const letters = q.part === 1 ? ["a","b","c","d"] : ["A","B","C","D","E","F"];
+    const isExpanded = state.studyMode || !!ls.expanded[q.id];
     let finalLine = "";
     if(q.part === 1){
-      finalLine = `Chọn đáp án <strong>${letters[q.answer]}. ${fmtText(q.options[q.answer])}</strong>`;
+      finalLine = `Chọn đáp án <strong>${letters[q.answer]}. ${fmtExplain(q.options[q.answer])}</strong>`;
     } else if(q.mode === "twoStage"){
       const i1 = q.options.findIndex(o=>o.ok && o.stage==="truoc");
       const i2 = q.options.findIndex(o=>o.ok && o.stage==="lau");
@@ -453,27 +498,39 @@ const LESSONS = {
       if(q.type === "count"){
         optHtml = q.statements.map((st,i)=>{
           const isTrue = q.truth[i];
-          return `<div class="exp-item ${isTrue ? "is-ok" : "is-bad"}"><strong>[${i+1}] ${isTrue ? "ĐÚNG" : "SAI"}:</strong> ${fmtText(q.optExplain[i])}</div>`;
+          return `<div class="exp-item ${isTrue ? "is-ok" : "is-bad"}"><strong>[${i+1}] ${isTrue ? "ĐÚNG" : "SAI"}:</strong> ${fmtExplain(q.optExplain[i])}</div>`;
         }).join("");
       } else {
+        const chosen = ls.answers[q.id];
         optHtml = q.options.map((op,i)=>{
           const isAns = i === q.answer;
-          return `<div class="exp-item ${isAns ? "is-ok" : "is-bad"}"><strong>${letters[i]}.</strong> ${fmtText(q.optExplain[i])}</div>`;
+          if(!isExpanded && !isAns && i !== chosen) return "";
+          return `<div class="exp-item ${isAns ? "is-ok" : "is-bad"}"><strong>${letters[i]}.</strong> ${fmtExplain(q.optExplain[i])}</div>`;
         }).join("");
       }
     } else {
+      const ans = ls.answers[q.id];
+      const selSet = new Set(q.mode==="twoStage" ? (ans ? [ans.truoc, ans.lau].filter(v=>v!==undefined) : []) : (Array.isArray(ans) ? ans : []));
       optHtml = q.options.map((op,i)=>{
-        return `<div class="exp-item ${op.ok ? "is-ok" : "is-bad"}"><strong>${letters[i]} (${op.ok ? "HỢP LÝ" : "KHÔNG HỢP LÝ"}):</strong> ${fmtText(op.why)}</div>`;
+        if(!isExpanded && !op.ok && !selSet.has(i)) return "";
+        return `<div class="exp-item ${op.ok ? "is-ok" : "is-bad"}"><strong>${letters[i]} (${op.ok ? "HỢP LÝ" : "KHÔNG HỢP LÝ"}):</strong> ${fmtExplain(op.why)}</div>`;
       }).join("");
     }
 
+    const toggleBtn = !state.studyMode ? `<div style="display:flex;justify-content:flex-end"><button type="button" class="btn" id="toggleExpDetailBtn">${isExpanded ? "Thu gọn phân tích [E]" : "Xem phân tích đầy đủ (Tóm tắt, Hướng nghĩ & Tất cả đáp án) [E]"}</button></div>` : "";
+    const detailBlocks = isExpanded ? `
+      <div class="exp-box"><h4>1. Tóm tắt đề</h4><div>${fmtExplain(q.summary)}</div></div>
+      <div class="exp-box"><h4>2. Hướng nghĩ</h4><ol>${q.reasoning.map(r=>`<li>${fmtExplain(r)}</li>`).join("")}</ol></div>
+    ` : "";
+    const sourceBlock = isExpanded ? `<div class="exp-box"><h4>5. Nguồn</h4><div>${esc(q.source)}</div></div>` : "";
+
     return `
       <div class="exp-wrap">
-        <div class="exp-box"><h4>1. Tóm tắt đề</h4><div>${fmtText(q.summary)}</div></div>
-        <div class="exp-box"><h4>2. Hướng nghĩ</h4><ol>${q.reasoning.map(r=>`<li>${fmtText(r)}</li>`).join("")}</ol></div>
-        <div class="exp-box"><h4>3. Chốt đáp án</h4><div>${finalLine}</div></div>
-        <div class="exp-box"><h4>4. Phân tích từng đáp án</h4>${optHtml}</div>
-        <div class="exp-box"><h4>5. Nguồn</h4><div>${esc(q.source)}</div></div>
+        ${detailBlocks}
+        <div class="exp-box"><h4>${isExpanded ? "3. Chốt đáp án" : "Chốt đáp án"}</h4><div>${finalLine}</div></div>
+        <div class="exp-box"><h4>${isExpanded ? "4. Phân tích từng đáp án" : "Phân tích trọng tâm"}</h4>${optHtml}</div>
+        ${sourceBlock}
+        ${toggleBtn}
       </div>
     `;
   }
@@ -484,6 +541,10 @@ const LESSONS = {
     const isRevealed = !!ls.revealed[q.id] || state.studyMode;
     const ev = evalQuestion(q, ls);
 
+    const isFlagged = !!ls.flagged[q.id];
+    const L = LESSONS[state.currentTab];
+    const pairPartner = q.pair ? L.questions.find(o=>o.pair === q.pair && o.id !== q.id) : null;
+
     let head = `
       <div class="qmeta">
         <span class="tag">${q.part===1 ? "Phần I • Câu "+q.id : "Phần II • Tình huống "+q.id}</span>
@@ -491,6 +552,7 @@ const LESSONS = {
         <span class="tag sec">${esc(q.section)}</span>
         ${q.type==="count" ? '<span class="tag">Câu đếm</span>' : ''}
         ${q.mode==="twoStage" ? '<span class="tag lvl-th">2 vế (Nhận định + Phiên giải)</span>' : ''}
+        ${filtered !== null ? `<button type="button" class="flag-btn ${isFlagged ? "flagged" : ""}" id="flagQBtn" title="Đánh dấu câu khó để ôn lại (Phím F)">${isFlagged ? "★ Đã đánh dấu ôn lại" : "☆ Đánh dấu ôn lại"}</button>` : ""}
       </div>
     `;
 
@@ -568,6 +630,7 @@ const LESSONS = {
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             ${q.part===2 && !isLocked ? `<button class="btn case" id="checkCaseBtn">Kiểm tra</button>` : ""}
             ${!isLocked && !isRevealed ? `<button class="btn" id="revealNowBtn">Xem đáp án &amp; giải thích ngay</button>` : ""}
+            ${pairPartner ? `<button type="button" class="btn pair-btn" id="jumpPairBtn" data-qid="${pairPartner.id}">⇄ Câu song song (Câu ${pairPartner.id})</button>` : ""}
             ${scoreBadge}
           </div>
           <div style="display:flex;gap:8px">
@@ -576,16 +639,25 @@ const LESSONS = {
           </div>
         </div>
         <div class="kbd-hint">
-          <span><kbd>←</kbd> <kbd>↑</kbd> Câu trước</span>
-          <span><kbd>→</kbd> <kbd>↓</kbd> Câu tiếp</span>
+          <span><kbd>←</kbd> <kbd>↑</kbd> <kbd>A</kbd> Câu trước</span>
+          <span><kbd>→</kbd> <kbd>↓</kbd> <kbd>D</kbd> Câu tiếp</span>
           <span><kbd>1</kbd>–<kbd>${q.part===1?4:6}</kbd> Chọn đáp án</span>
           ${q.part===2 ? `<span><kbd>Enter</kbd> Kiểm tra</span>` : ""}
-          <span><kbd>R</kbd> Xem đáp án</span>
+          <span><kbd>Space</kbd> <kbd>R</kbd> Hiện đáp án</span>
+          <span><kbd>E</kbd> Gọn/Đầy đủ</span>
+          <span><kbd>F</kbd> Đánh dấu</span>
         </div>
       `;
     }
 
-    return head + body + actions + renderExplanation(q, isRevealed);
+    const noteHtml = filtered !== null ? `
+      <div class="note-box">
+        <label for="qNoteInput">📝 Ghi chú cá nhân cho câu ${q.id} (tự lưu trên máy):</label>
+        <textarea id="qNoteInput" rows="2" placeholder="Ghi mẹo nhớ công thức, bẫy dễ nhầm cho câu này...">${esc(ls.notes[q.id] || "")}</textarea>
+      </div>
+    ` : "";
+
+    return head + body + actions + renderExplanation(q, isRevealed) + noteHtml;
   }
 
   function renderQuiz(){
@@ -670,6 +742,36 @@ const LESSONS = {
       };
       const rev = document.getElementById("revealNowBtn");
       if(rev) rev.onclick = ()=>{ ls.revealed[q.id] = true; renderQuiz(); };
+      const expBtn = document.getElementById("toggleExpDetailBtn");
+      if(expBtn) expBtn.onclick = ()=>{ ls.expanded[q.id] = !ls.expanded[q.id]; renderQuiz(); };
+      const flagBtn = document.getElementById("flagQBtn");
+      if(flagBtn) flagBtn.onclick = ()=>{
+        if(ls.flagged[q.id]) delete ls.flagged[q.id];
+        else ls.flagged[q.id] = true;
+        renderQuiz();
+      };
+      const pairBtn = document.getElementById("jumpPairBtn");
+      if(pairBtn) pairBtn.onclick = ()=>{
+        const targetId = Number(pairBtn.dataset.qid);
+        let pos = filtered.findIndex(i => L.questions[i].id === targetId);
+        if(pos === -1){
+          ls.partFilter = "all"; ls.levelFilter = "all"; ls.sectionFilter = "all"; ls.statusFilter = "all";
+          document.getElementById("partFilter").value = "all";
+          document.getElementById("levelFilter").value = "all";
+          document.getElementById("sectionFilter").value = "all";
+          document.getElementById("statusFilter").value = "all";
+          const newFiltered = getFilteredIndices(lid);
+          pos = newFiltered.findIndex(i => L.questions[i].id === targetId);
+        }
+        if(pos >= 0){ ls.curPos = pos; renderQuiz(); }
+      };
+      const noteInp = document.getElementById("qNoteInput");
+      if(noteInp) noteInp.oninput = ()=>{
+        const v = noteInp.value;
+        if(v.trim()) ls.notes[q.id] = v;
+        else delete ls.notes[q.id];
+        saveState();
+      };
       const prev = document.getElementById("prevQBtn");
       if(prev) prev.onclick = ()=>{ if(ls.curPos>0){ ls.curPos--; renderQuiz(); } };
       const next = document.getElementById("nextQBtn");
@@ -684,17 +786,19 @@ const LESSONS = {
         const curCls = q.id === curQId ? "cur" : "";
         const stCls = ev.status !== "none" ? ev.status : "";
         const caseCls = q.part === 2 ? "case-dot" : "";
-        return `<button class="qdot ${stCls} ${curCls} ${caseCls}" data-qid="${q.id}">${q.id}</button>`;
+        const flagCls = ls.flagged[q.id] ? "flagged" : "";
+        return `<button class="qdot ${stCls} ${curCls} ${caseCls} ${flagCls}" data-qid="${q.id}">${q.id}</button>`;
       }).join("");
       el.querySelectorAll(".qdot").forEach(d=>{
         d.onclick = ()=>{
           const qid = Number(d.dataset.qid);
           let pos = filtered.findIndex(i => L.questions[i].id === qid);
           if(pos === -1){
-            ls.partFilter = "all"; ls.levelFilter = "all"; ls.sectionFilter = "all";
+            ls.partFilter = "all"; ls.levelFilter = "all"; ls.sectionFilter = "all"; ls.statusFilter = "all";
             document.getElementById("partFilter").value = "all";
             document.getElementById("levelFilter").value = "all";
             document.getElementById("sectionFilter").value = "all";
+            document.getElementById("statusFilter").value = "all";
             const newFiltered = getFilteredIndices(lid);
             pos = newFiltered.findIndex(i => L.questions[i].id === qid);
           }
@@ -865,6 +969,7 @@ const LESSONS = {
     secSel.value = ls.sectionFilter;
     document.getElementById("partFilter").value = ls.partFilter;
     document.getElementById("levelFilter").value = ls.levelFilter;
+    document.getElementById("statusFilter").value = ls.statusFilter || "all";
 
     document.querySelectorAll("#viewPills .pill").forEach(p=>{
       p.classList.toggle("active", p.dataset.view === state.view);
@@ -897,6 +1002,10 @@ const LESSONS = {
   document.getElementById("sectionFilter").onchange = e => {
     const ls = ensureLessonState(state.currentTab);
     ls.sectionFilter = e.target.value; ls.curPos = 0; renderQuiz();
+  };
+  document.getElementById("statusFilter").onchange = e => {
+    const ls = ensureLessonState(state.currentTab);
+    ls.statusFilter = e.target.value; ls.curPos = 0; renderQuiz();
   };
   document.getElementById("shuffleBtn").onclick = ()=>{
     const ls = ensureLessonState(state.currentTab);
@@ -974,11 +1083,11 @@ const LESSONS = {
     if(tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if(state.currentTab === "__ALL__" || state.view !== "quiz" || state.studyMode) return;
     const k = e.key;
-    if(k === "ArrowLeft" || k === "ArrowUp"){
+    if(k === "ArrowLeft" || k === "ArrowUp" || k === "a" || k === "A"){
       e.preventDefault();
       const btn = document.getElementById("prevQBtn");
       if(btn && !btn.disabled) btn.click();
-    } else if(k === "ArrowRight" || k === "ArrowDown"){
+    } else if(k === "ArrowRight" || k === "ArrowDown" || k === "d" || k === "D"){
       e.preventDefault();
       const btn = document.getElementById("nextQBtn");
       if(btn && !btn.disabled) btn.click();
@@ -996,11 +1105,21 @@ const LESSONS = {
         e.preventDefault();
         chk.click();
       }
-    } else if(k === "r" || k === "R"){
+    } else if(k === " " || k === "r" || k === "R"){
+      e.preventDefault();
       const rev = document.getElementById("revealNowBtn");
-      if(rev){
+      if(rev) rev.click();
+    } else if(k === "e" || k === "E"){
+      const expBtn = document.getElementById("toggleExpDetailBtn");
+      if(expBtn){
         e.preventDefault();
-        rev.click();
+        expBtn.click();
+      }
+    } else if(k === "f" || k === "F"){
+      const flagBtn = document.getElementById("flagQBtn");
+      if(flagBtn){
+        e.preventDefault();
+        flagBtn.click();
       }
     }
   });
