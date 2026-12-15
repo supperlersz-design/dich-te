@@ -170,6 +170,7 @@ table.dth th{background:var(--pri-l);color:var(--pri-d);font-weight:700}
 [data-theme="dark"] .hl-num{color:#5eead4}
 .hl-ok{color:var(--ok);font-weight:800}
 .hl-bad{color:var(--bad);font-weight:800}
+.hl-neg{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad-bd);padding:0 5px;border-radius:4px;font-weight:800}
 .note-box{margin-top:12px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)}
 .note-box label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px}
 .note-box textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-family:inherit;font-size:13.5px;background:var(--card);color:var(--ink);resize:vertical}
@@ -547,16 +548,24 @@ const LESSONS = {"lesson_1":{"title":"Bài 1: Giới thiệu DTH","questions":[{
     return esc(s).replace(/\[\[([a-zA-Z0-9_.,+\-\s()%]+)\|([a-zA-Z0-9_.,+\-\s()%]+)\]\]/g,
       '<span class="frac"><span class="num">$1</span><span class="den">$2</span></span>');
   }
+  function highlightCore(h){
+    h = h.replace(/(&quot;[^&]{2,65}&quot;)/g, '<span class="hl-term">$1</span>');
+    h = h.replace(/\b(95% CI|KTC 95%|PAR%|AR%|ARR|RRR|NNT|NNH|PV\+|PV-|CFR|IFR|SAR|CDR|SDR|IMR|MMR|PMR|Sn|Sp|RR|OR|R₀|R_e|Mantel-Haenszel|Bradford Hill|Rothman|Intention-to-Treat|Per-Protocol|Lead-time bias|Length bias|Recall bias|Berkson|Neyman|John Snow|John Graunt|William Farr|Hippocrates|John Last|Doll &amp; Hill|Framingham)\b/g, '<span class="hl-kw">$1</span>');
+    h = h.replace(/(?<!\w)(thuần tập(?:\s+(?:hồi cứu|tương lai))?|bệnh[\s–-]+chứng|cắt ngang|can thiệp|thử nghiệm lâm sàng|hiện mắc(?:\s+(?:điểm|kỳ))?|mới mắc tích lũy|mật độ mới mắc|tỷ lệ tấn công|tỉ số|tỉ lệ|tỉ suất|sai lệch chọn lựa|sai lệch thông tin|sai lệch hồi tưởng|yếu tố gây nhiễu|sai số cơ hội|tính thời gian|độ nhạy|độ đặc hiệu|giá trị tiên đoán (?:dương|âm)|dự phòng cấp [0-3]|ngưỡng miễn dịch cộng đồng|phân bổ ngẫu nhiên|nhân quả|DTH mô tả|DTH phân tích|DTH can thiệp)(?!\w)/gi, '<span class="hl-kw">$1</span>');
+    h = h.replace(/(\b\d+(?:[.,]\d+)?\s*(?:%|lần|năm|tuổi|ca|người–năm|người–tháng|\/1\.?000|\/100\.?000)\b|(?:p|P)\s*[&lt;&gt;≤≥=]\s*0[.,]\d+|P\s*≈\s*I\s*×\s*D)/g, '<span class="hl-num">$1</span>');
+    return h;
+  }
+  function fmtQuestion(s){
+    let h = fmtText(s);
+    h = h.replace(/(?<!\w)(KHÔNG|NGOẠI TRỪ|ĐÚNG NHẤT|PHÙ HỢP NHẤT|BẮT BUỘC|TIÊN QUYẾT|DUY NHẤT|SAI)(?!\w)/g, '<span class="hl-neg">$1</span>');
+    return highlightCore(h);
+  }
   function fmtExplain(s){
     let h = fmtText(s);
     h = h.replace(/(PHÁT BIỂU ĐÚNG → KHÔNG CHỌN\.|ĐÚNG\.|HỢP LÝ\.)/g, '<span class="hl-ok">$1</span>');
     h = h.replace(/(PHÁT BIỂU SAI → CHỌN\.|SAI\.|KHÔNG HỢP LÝ\.|Muốn đúng phải là:)/g, '<span class="hl-bad">$1</span>');
     h = h.replace(/(Nội dung gốc:)/g, '<span class="hl-term">$1</span>');
-    h = h.replace(/(&quot;[^&]{2,65}&quot;)/g, '<span class="hl-term">$1</span>');
-    h = h.replace(/\b(95% CI|KTC 95%|PAR%|AR%|ARR|RRR|NNT|NNH|PV\+|PV-|CFR|IFR|SAR|CDR|SDR|IMR|MMR|PMR|Sn|Sp|RR|OR|R₀|R_e|Mantel-Haenszel|Bradford Hill|Rothman|Intention-to-Treat|Per-Protocol|Lead-time bias|Length bias|Recall bias|Berkson|Neyman)\b/g, '<span class="hl-kw">$1</span>');
-    h = h.replace(/(?<!\w)(thuần tập(?:\s+(?:hồi cứu|tương lai))?|bệnh[\s–-]+chứng|cắt ngang|can thiệp|thử nghiệm lâm sàng|hiện mắc(?:\s+(?:điểm|kỳ))?|mới mắc tích lũy|mật độ mới mắc|tỷ lệ tấn công|tỉ số|tỉ lệ|tỉ suất|sai lệch chọn lựa|sai lệch thông tin|sai lệch hồi tưởng|yếu tố gây nhiễu|sai số cơ hội|tính thời gian|độ nhạy|độ đặc hiệu|giá trị tiên đoán (?:dương|âm)|dự phòng cấp [0-3]|ngưỡng miễn dịch cộng đồng|phân bổ ngẫu nhiên|nhân quả|DTH mô tả|DTH phân tích|DTH can thiệp)(?!\w)/gi, '<span class="hl-kw">$1</span>');
-    h = h.replace(/(\b\d+(?:[.,]\d+)?\s*(?:%|lần|năm|tuổi|người–năm|người–tháng|\/1\.?000|\/100\.?000)\b|(?:p|P)\s*[&lt;&gt;≤≥=]\s*0[.,]\d+|P\s*≈\s*I\s*×\s*D)/g, '<span class="hl-num">$1</span>');
-    return h;
+    return highlightCore(h);
   }
   function shuffleArr(arr){
     const a = arr.slice();
@@ -840,10 +849,10 @@ const LESSONS = {"lesson_1":{"title":"Bài 1: Giới thiệu DTH","questions":[{
 
     let body = "";
     if(q.part === 1){
-      body += `<div class="qstem">${fmtText(q.stem)}</div>`;
+      body += `<div class="qstem">${fmtQuestion(q.stem)}</div>`;
       if(q.tableHtml) body += q.tableHtml;
       if(q.type === "count"){
-        body += `<div class="stmt-list">${q.statements.map((s,i)=>`<div class="stmt-item"><strong>[${i+1}]</strong> ${fmtText(s)}</div>`).join("")}</div>`;
+        body += `<div class="stmt-list">${q.statements.map((s,i)=>`<div class="stmt-item"><strong>[${i+1}]</strong> ${fmtQuestion(s)}</div>`).join("")}</div>`;
       }
       const letters = ["a","b","c","d"];
       body += `<div class="opts">` + q.options.map((op,i)=>{
@@ -858,10 +867,10 @@ const LESSONS = {"lesson_1":{"title":"Bài 1: Giới thiệu DTH","questions":[{
       body += `
         <div class="case-box">
           <div class="case-title">TÌNH HUỐNG THỰC HÀNH: ${esc(q.title)}</div>
-          <div>${fmtText(q.case)}</div>
+          <div>${fmtQuestion(q.case)}</div>
           ${q.tableHtml || ""}
         </div>
-        <div class="case-ask">${fmtText(q.ask)}</div>
+        <div class="case-ask">${fmtQuestion(q.ask)}</div>
       `;
       const letters = ["a","b","c","d"];
       if(q.mode === "twoStage"){
@@ -938,8 +947,8 @@ const LESSONS = {"lesson_1":{"title":"Bài 1: Giới thiệu DTH","questions":[{
 
     if(ls.cardFace === "back"){
       const shortPrompt = q.part === 1
-        ? fmtText(q.stem)
-        : `<strong>${esc(q.title || "Tình huống")}</strong> — ${fmtText(q.ask || "")}`;
+        ? fmtQuestion(q.stem)
+        : `<strong>${esc(q.title || "Tình huống")}</strong> — ${fmtQuestion(q.ask || "")}`;
       return `<div class="anki-face">
         ${head}
         <div class="anki-face-bar">
